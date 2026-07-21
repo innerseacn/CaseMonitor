@@ -6,15 +6,24 @@ import LocalAuthentication
 // MARK: - App State
 
 class AppState {
-    var isReadable: Bool
-    let folderPath = "/Users/you/case"
+    let folderPaths: [String]
+    var folderStates: [Bool]
+
+    var isReadable: Bool { folderStates.allSatisfy { $0 } }
 
     init() {
-        isReadable = FileManager.default.isReadableFile(atPath: folderPath)
+        let paths = [
+            "/Users/you/case",
+            FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Containers/com.kingsoft.wpsoffice.mac.global/Data/.kingsoft/office6/data/backup")
+                .path
+        ]
+        folderPaths = paths
+        folderStates = paths.map { FileManager.default.isReadableFile(atPath: $0) }
     }
 
     func refresh() {
-        isReadable = FileManager.default.isReadableFile(atPath: folderPath)
+        folderStates = folderPaths.map { FileManager.default.isReadableFile(atPath: $0) }
     }
 
     func toggle(completion: (() -> Void)? = nil) {
@@ -27,11 +36,13 @@ class AppState {
     }
 
     private func lock() {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/chmod")
-        p.arguments = ["000", folderPath]
-        try? p.run()
-        p.waitUntilExit()
+        for path in folderPaths {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/chmod")
+            p.arguments = ["000", path]
+            try? p.run()
+            p.waitUntilExit()
+        }
         refresh()
     }
 
@@ -40,13 +51,15 @@ class AppState {
         var error: NSError?
         guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return }
         ctx.evaluatePolicy(.deviceOwnerAuthentication,
-                           localizedReason: "解锁 Case 文件夹需要授权") { ok, _ in
+                           localizedReason: "解锁文件夹需要授权") { ok, _ in
             guard ok else { return }
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/bin/chmod")
-            p.arguments = ["700", self.folderPath]
-            try? p.run()
-            p.waitUntilExit()
+            for path in self.folderPaths {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/bin/chmod")
+                p.arguments = ["700", path]
+                try? p.run()
+                p.waitUntilExit()
+            }
             DispatchQueue.main.async {
                 self.refresh()
                 completion?()
@@ -86,11 +99,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         toggleItem.keyEquivalentModifierMask = []
         menu.addItem(toggleItem)
 
-        let statusItem = NSMenuItem(title: "case：\(state.isReadable ? "可读" : "不可读")",
-                                    action: nil, keyEquivalent: "")
-        statusItem.image = NSImage(systemSymbolName: state.isReadable ? "checkmark.circle" : "xmark.circle",
-                                   accessibilityDescription: nil)
-        menu.addItem(statusItem)
+        for (i, path) in state.folderPaths.enumerated() {
+            let readable = state.folderStates[i]
+            let label: String = {
+                if path.hasSuffix("/case") { return "case" }
+                if path.hasSuffix("/backup") { return "WPS 备份" }
+                return (path as NSString).lastPathComponent
+            }()
+            let item = NSMenuItem(title: "\(label)：\(readable ? "可读" : "不可读")",
+                                  action: nil, keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: readable ? "checkmark.circle" : "xmark.circle",
+                                 accessibilityDescription: nil)
+            menu.addItem(item)
+        }
 
         menu.addItem(.separator())
 
@@ -118,12 +139,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startTimer() {
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
-            let old = self.state.isReadable
             self.state.refresh()
-            if old != self.state.isReadable {
-                self.rebuildMenu()
-                self.updateStatusBarIcon()
-            }
+            self.rebuildMenu()
+            self.updateStatusBarIcon()
         }
     }
 
