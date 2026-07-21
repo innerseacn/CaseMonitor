@@ -1,0 +1,7 @@
+# Build output
+CaseMonitor.app/
+
+# macOS
+.DS_Store
+*.swp
+*.swo
