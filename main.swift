@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import Carbon
 import LocalAuthentication
+import CoreWLAN
 
 // MARK: - App State
 
@@ -10,6 +11,10 @@ class AppState {
     var folderStates: [Bool]
 
     var isReadable: Bool { folderStates.allSatisfy { $0 } }
+
+    var isWiFiOn: Bool {
+        CWWiFiClient.shared().interface()?.powerOn() ?? false
+    }
 
     init() {
         let paths = [
@@ -31,8 +36,24 @@ class AppState {
             lock()
             completion?()
         } else {
+            guard !isWiFiOn else {
+                notifyWiFiBlocked()
+                return
+            }
             unlock(completion: completion)
         }
+    }
+
+    func enforceLockIfWiFiOn() {
+        guard isWiFiOn, isReadable else { return }
+        lock()
+    }
+
+    private func notifyWiFiBlocked() {
+        let n = NSUserNotification()
+        n.title = "CaseMonitor"
+        n.informativeText = "WiFi 已开启，请先关闭 WiFi 再解锁文件夹"
+        NSUserNotificationCenter.default.deliver(n)
     }
 
     private func lock() {
@@ -140,6 +161,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func startTimer() {
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
             self.state.refresh()
+            self.state.enforceLockIfWiFiOn()
             self.rebuildMenu()
             self.updateStatusBarIcon()
         }
