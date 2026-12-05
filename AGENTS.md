@@ -59,7 +59,9 @@ RegisterEventHotKey(UInt32(kVK_F12), 0, EventHotKeyID(...), ...)
 
 ## App Data 保护（WPS 备份目录）
 
-`~/Library/Containers/<App>/Data/...` 受 TCC `SystemPolicyAppData` 保护：`stat` 可读，`chmod` 返回 `EPERM`。锁定这类目录必须给本 App「完全磁盘访问权限」，改权限位无效。ad-hoc 签名每次重编身份都会变，授权随之失效；长期使用 `SIGN_IDENTITY` 固定证书。
+`~/Library/Containers/<App>/Data/...` 受 TCC `SystemPolicyAppData` 保护：`stat` 可读，`chmod` 返回 `EPERM`。锁定这类目录必须给本 App「完全磁盘访问权限」，改权限位无效。
+
+TCC 会把授权钉在签名身份上：ad-hoc 签名每次重编都会变，授权随之失效。`build.sh` 默认使用登录钥匙串里的本地自签名证书「CaseMonitor Signing」（DR = `certificate leaf`，跨重编稳定）；证书不存在时回退 ad-hoc 并提示。换机器需要重新生成这张证书，或在系统设置里重新授权。
 
 ---
 
