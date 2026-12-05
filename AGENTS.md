@@ -55,10 +55,11 @@ RegisterEventHotKey(UInt32(kVK_F12), 0, EventHotKeyID(...), ...)
 
 ## 编译依赖
 
-```bash
-swiftc -parse-as-library -o "..." main.swift \
-  -framework SwiftUI -framework AppKit -framework Carbon -framework LocalAuthentication
-```
+统一走 `./build.sh`：它已包含 `-framework SwiftUI AppKit Carbon LocalAuthentication CoreWLAN UserNotifications`，先拷 `Info.plist` 再整包 `codesign`。手写 swiftc 时不要漏 `CoreWLAN` 和 `UserNotifications`。
+
+## App Data 保护（WPS 备份目录）
+
+`~/Library/Containers/<App>/Data/...` 受 TCC `SystemPolicyAppData` 保护：`stat` 可读，`chmod` 返回 `EPERM`。锁定这类目录必须给本 App「完全磁盘访问权限」，改权限位无效。ad-hoc 签名每次重编身份都会变，授权随之失效；长期使用 `SIGN_IDENTITY` 固定证书。
 
 ---
 
