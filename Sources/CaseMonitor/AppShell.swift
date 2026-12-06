@@ -14,8 +14,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var statusItem: NSStatusItem!
     private var timer: Timer?
     private var wifiClient: CWWiFiClient?
-    private var hotKeyRef: EventHotKeyRef?
-    private var eventHandlerRef: EventHandlerRef?
+    /// F12 全局热键：Carbon 的注册与注销由 HotKey 模块自己管
+    private let hotKeys = HotKey(signature: 0x43415345) // "CASE"
     /// 上一次渲染出去的可渲染结构；相等就不重建菜单
     private var renderedPlan: MenuPlan?
 
@@ -29,7 +29,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             self?.updateUI()
             events.forEach(Notices.deliver)
         }
-        registerF12()
+        hotKeys.register(UInt32(kVK_F12)) { [weak self] in self?.state.toggle() }
         startWiFiMonitoring()
         state.sync()
         startTimer()
@@ -132,43 +132,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         DispatchQueue.main.async { [weak self] in self?.state.sync() }
     }
 
-    // MARK: F12 HotKey
-
-    private func registerF12() {
-        var ref: EventHotKeyRef?
-        guard RegisterEventHotKey(UInt32(kVK_F12), 0,
-                                  EventHotKeyID(signature: 0x43415345, id: 1),
-                                  GetEventDispatcherTarget(), 0, &ref) == noErr
-        else { return }
-        hotKeyRef = ref
-
-        var handlerRef: EventHandlerRef?
-        var eventSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
-                                      eventKind: UInt32(kEventHotKeyPressed))
-
-        let callback: EventHandlerUPP = { _, event, userData in
-            guard let userData else { return noErr }
-            let delegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
-            var hkID = EventHotKeyID()
-            GetEventParameter(event, EventParamName(kEventParamDirectObject),
-                              EventParamType(typeEventHotKeyID), nil,
-                              MemoryLayout<EventHotKeyID>.size, nil, &hkID)
-            if hkID.id == 1 {
-                DispatchQueue.main.async {
-                    delegate.state.toggle()
-                }
-            }
-            return noErr
-        }
-
-        InstallEventHandler(GetEventDispatcherTarget(), callback, 1, &eventSpec,
-                            Unmanaged.passUnretained(self).toOpaque(), &handlerRef)
-        eventHandlerRef = handlerRef
-    }
-
     deinit {
-        if let ref = hotKeyRef { UnregisterEventHotKey(ref) }
-        if let ref = eventHandlerRef { RemoveEventHandler(ref) }
         timer?.invalidate()
     }
 }
