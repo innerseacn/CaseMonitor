@@ -61,7 +61,10 @@ public final class AppState {
 
     /// 要盯的目录，顺序即菜单顺序
     public static let defaultSpecs: [FolderSpec] = [
-        FolderSpec(path: "/Users/you/case", label: "case"),
+        FolderSpec(path: FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("case")
+            .path,
+            label: "case"),
         FolderSpec(path: FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Containers/com.kingsoft.wpsoffice.mac.global/Data/.kingsoft/office6/data/backup")
             .path,
