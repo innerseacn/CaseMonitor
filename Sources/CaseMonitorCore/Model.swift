@@ -1,6 +1,4 @@
-import CoreWLAN
 import Foundation
-import LocalAuthentication
 
 // MARK: - Lock Model
 
@@ -41,8 +39,8 @@ public final class AppState {
     /// 期望状态。实际权限只是它的投影，只有这里决定动作方向。
     public private(set) var target: LockTarget = .locked
     public var onChange: (() -> Void)?
-    private var authenticating = false
-    private var authContext: LAContext?
+    private let wifi: WiFiStatus
+    private let gate: UnlockGate
 
     /// 菜单与图标的显示摘要，没有变化就不重建菜单
     public var uiSignature: String {
@@ -51,9 +49,6 @@ public final class AppState {
         return ([toggle] + rows + [needsPermissionGrant ? "grant" : ""]).joined(separator: ";")
     }
 
-    public var isWiFiOn: Bool {
-        CWWiFiClient.shared().interface()?.powerOn() ?? false
-    }
 
     public var aggregate: AggregateState { LockPolicy.aggregate(folders) }
 
@@ -80,9 +75,13 @@ public final class AppState {
     ]
 
     public init(lock: FolderLock = POSIXFolderLock(specs: AppState.defaultSpecs),
-                notices: NoticeDelivery = SystemNoticeDelivery()) {
+                notices: NoticeDelivery = SystemNoticeDelivery(),
+                wifi: WiFiStatus = SystemWiFiStatus(),
+                authentication: DeviceAuthentication = SystemAuthentication()) {
         self.lock = lock
         self.notices = notices
+        self.wifi = wifi
+        self.gate = UnlockGate(wifi: wifi, authentication: authentication)
         folders = lock.specs.map { FolderEntry(path: $0.path, label: $0.label) }
         reloadFromDisk()
     }
@@ -128,7 +127,7 @@ public final class AppState {
 
     /// 定时器与 Wi-Fi 事件驱动的自动收敛：只锁，永不自动解锁。
     public func convergeAutomatically() {
-        if isWiFiOn, target == .unlocked {
+        if wifi.isOn, target == .unlocked {
             target = .locked
         }
         guard target == .locked else { return }
@@ -136,34 +135,28 @@ public final class AppState {
     }
 
     public func toggle() {
-        guard !authenticating else { return }
-
         if target == .unlocked {
             apply(to: .locked)
             onChange?()
             return
         }
 
-        // Wi-Fi 开着时先把漂移的目录补锁，再拒绝解锁；请求不排队
+        // Wi-Fi 开着时先把漂移的目录补锁，再问解锁门槛；请求不排队
         convergeAutomatically()
         onChange?()
-        guard !isWiFiOn else {
-            notifyWiFiBlocked()
-            return
-        }
-
-        authenticating = true
-        requestAuthentication { [weak self] success in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.authenticating = false
-                self.authContext = nil
-                guard success, !self.isWiFiOn else {
-                    if success { self.notifyWiFiBlocked() }
-                    self.onChange?()
-                    return
-                }
+        gate.request(reason: "解锁文件夹需要授权") { [weak self] decision in
+            guard let self else { return }
+            switch decision {
+            case .busy:
+                break
+            case .notAuthenticated:
+                self.onChange?()
+            case .wifiOn:
+                self.notifyWiFiBlocked()
+                self.onChange?()
+            case .granted:
                 self.apply(to: .unlocked)
+                // 一个目录都没能读开，目标态就没实现，退回锁定
                 if !self.folders.contains(where: { LockPolicy.isReadable($0) }) {
                     self.target = .locked
                 }
@@ -211,21 +204,6 @@ public final class AppState {
     }
 
 
-    // MARK: Authentication
-
-    private func requestAuthentication(_ completion: @escaping (Bool) -> Void) {
-        let context = LAContext()
-        var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            completion(false)
-            return
-        }
-        authContext = context
-        context.evaluatePolicy(.deviceOwnerAuthentication,
-                               localizedReason: "解锁文件夹需要授权") { success, _ in
-            completion(success)
-        }
-    }
 
     // MARK: Notifications
 

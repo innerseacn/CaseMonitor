@@ -3,68 +3,6 @@ import Testing
 
 @testable import CaseMonitorCore
 
-/// 内存里的假锁：权限位存在字典里，不碰真实文件系统
-private final class FakeLock: FolderLock {
-    let specs: [FolderSpec]
-    /// 存在的目录 → 权限位；不在字典里代表目录不存在
-    var modes: [String: mode_t]
-    /// chmod 会被系统拒绝（EPERM）的目录
-    var refusing: Set<String>
-    /// 一共真的动过几次手
-    private(set) var attempts: [FolderWrite] = []
-
-    init(specs: [FolderSpec], modes: [String: mode_t] = [:], refusing: Set<String> = []) {
-        self.specs = specs
-        self.modes = modes
-        self.refusing = refusing
-    }
-
-    func probe() -> [FolderEntry] {
-        specs.map { spec in
-            var entry = FolderEntry(path: spec.path, label: spec.label)
-            guard let mode = modes[spec.path] else {
-                entry.exists = false
-                return entry
-            }
-            entry.exists = true
-            // stat 带回来的还有类型位，这里照抄现实
-            entry.mode = mode | S_IFDIR
-            return entry
-        }
-    }
-
-    func converge(to target: LockTarget) -> [FolderWrite] {
-        let wanted = LockPolicy.permissions(for: target)
-        var writes: [FolderWrite] = []
-        for observed in probe() where LockPolicy.needsWrite(observed, target) {
-            let write: FolderWrite
-            if refusing.contains(observed.path) {
-                write = FolderWrite(path: observed.path, target: target, outcome: .refused(errno: EPERM))
-            } else {
-                modes[observed.path] = wanted
-                write = FolderWrite(path: observed.path, target: target, outcome: .written)
-            }
-            attempts.append(write)
-            writes.append(write)
-        }
-        return writes
-    }
-}
-
-/// 记下投递了什么，不让测试进程去抓通知中心
-private final class RecordingNotices: NoticeDelivery {
-    private(set) var bodies: [String] = []
-
-    func deliver(title: String, body: String) {
-        bodies.append(body)
-    }
-}
-
-private let twoSpecs = [
-    FolderSpec(path: "/fake/case", label: "case"),
-    FolderSpec(path: "/fake/wps", label: "WPS 备份"),
-]
-
 @Suite("Folder Lock seam")
 struct FolderLockTests {
     @Test("观测合并进记录：目标态没变，记录跟着盘走")
