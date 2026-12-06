@@ -47,4 +47,9 @@ public enum LockPolicy {
         if present.allSatisfy({ isReadable($0) }) { return .unlocked }
         return .degraded
     }
+
+    /// 有目录被系统拒绝过：需要用户去授予「完全磁盘访问权限」
+    public static func needsPermissionGrant(_ entries: [FolderEntry]) -> Bool {
+        entries.contains { $0.permissionDenied }
+    }
 }

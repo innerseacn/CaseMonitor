@@ -16,7 +16,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var wifiClient: CWWiFiClient?
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
-    private var uiSignature = ""
+    /// 上一次渲染出去的可渲染结构；相等就不重建菜单
+    private var renderedPlan: MenuPlan?
 
     func applicationDidFinishLaunching(_: Notification) {
         let notificationCenter = UNUserNotificationCenter.current()
@@ -43,11 +44,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     // MARK: Menu
 
     private func updateUI() {
-        let signature = state.uiSignature
-        guard signature != uiSignature else { return }
-        uiSignature = signature
-        rebuildMenu()
-        updateStatusBarIcon()
+        let plan = MenuPresentation.plan(for: state)
+        guard plan != renderedPlan else { return }
+        renderedPlan = plan
+        rebuildMenu(plan)
+        updateStatusBarIcon(plan)
     }
 
     /// 读盘 + 收敛 + 刷新，计时器与 Wi-Fi 事件共用
@@ -57,30 +58,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         events.forEach(Notices.deliver)
     }
 
-    private func rebuildMenu() {
+    private func rebuildMenu(_ plan: MenuPlan) {
         let menu = NSMenu()
 
-        let toggleItem = NSMenuItem(title: state.toggleTitle,
+        let toggleItem = NSMenuItem(title: plan.toggle.title,
                                     action: #selector(toggleAction),
                                     keyEquivalent: "")
-        toggleItem.image = NSImage(systemSymbolName: state.toggleIconName, accessibilityDescription: nil)
+        toggleItem.image = NSImage(systemSymbolName: plan.toggle.symbol, accessibilityDescription: nil)
         toggleItem.keyEquivalent = "\u{F70F}"
         toggleItem.keyEquivalentModifierMask = []
         menu.addItem(toggleItem)
 
-        for folder in state.folders {
-            let item = NSMenuItem(title: state.statusText(for: folder),
-                                  action: nil, keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: state.statusIconName(for: folder),
-                                 accessibilityDescription: nil)
+        for row in plan.folders {
+            let item = NSMenuItem(title: row.title, action: nil, keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: row.symbol, accessibilityDescription: nil)
             menu.addItem(item)
         }
 
-        if state.needsPermissionGrant {
-            let grantItem = NSMenuItem(title: "打开「完全磁盘访问权限」设置…",
+        if let grant = plan.grantRow {
+            let grantItem = NSMenuItem(title: grant.title,
                                        action: #selector(openPrivacySettings),
                                        keyEquivalent: "")
-            grantItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+            grantItem.image = NSImage(systemSymbolName: grant.symbol, accessibilityDescription: nil)
             menu.addItem(grantItem)
         }
 
@@ -93,8 +92,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         statusItem.menu = menu
     }
 
-    private func updateStatusBarIcon() {
-        statusItem.button?.image = NSImage(systemSymbolName: state.statusIconName,
+    private func updateStatusBarIcon(_ plan: MenuPlan) {
+        statusItem.button?.image = NSImage(systemSymbolName: plan.statusSymbol,
                                            accessibilityDescription: "Case Monitor")
     }
 

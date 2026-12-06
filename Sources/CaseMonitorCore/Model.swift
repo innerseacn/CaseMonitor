@@ -54,28 +54,10 @@ public final class AppState {
     private let wifi: WiFiStatus
     private let gate: UnlockGate
 
-    /// 菜单与图标的显示摘要，没有变化就不重建菜单
-    public var uiSignature: String {
-        let toggle = "\(toggleTitle)|\(toggleIconName)|\(statusIconName)"
-        let rows = folders.map { "\(statusText(for: $0))|\(statusIconName(for: $0))" }
-        return ([toggle] + rows + [needsPermissionGrant ? "grant" : ""]).joined(separator: ";")
-    }
-
-
     public var aggregate: AggregateState { LockPolicy.aggregate(folders) }
 
-    public var statusIconName: String {
-        switch aggregate {
-        case .locked: return "lock.fill"
-        case .unlocked: return "lock.open"
-        case .degraded: return "lock.badge.xmark"
-        }
-    }
-
-    public var needsPermissionGrant: Bool { folders.contains { $0.permissionDenied } }
-
-    public var toggleTitle: String { target == .locked ? "解锁" : "锁定" }
-    public var toggleIconName: String { target == .locked ? "lock.open" : "lock" }
+    /// 有目录被系统拒绝过：需要用户去授予「完全磁盘访问权限」
+    public var needsPermissionGrant: Bool { LockPolicy.needsPermissionGrant(folders) }
 
     /// 要盯的目录，顺序即菜单顺序
     public static let defaultSpecs: [FolderSpec] = [
@@ -117,22 +99,6 @@ public final class AppState {
         return events
     }
 
-    public func statusText(for folder: FolderEntry) -> String {
-        guard folder.exists else { return "\(folder.label)：目录不存在" }
-        if let error = folder.error { return "\(folder.label)：\(error)" }
-        let readable = LockPolicy.isReadable(folder)
-        switch (target, readable) {
-        case (.locked, false): return "\(folder.label)：已锁定"
-        case (.locked, true): return "\(folder.label)：可读（待锁定）"
-        case (.unlocked, false): return "\(folder.label)：已锁定（外部改动）"
-        case (.unlocked, true): return "\(folder.label)：可读"
-        }
-    }
-
-    public func statusIconName(for folder: FolderEntry) -> String {
-        guard folder.exists, folder.error == nil else { return "exclamationmark.triangle" }
-        return LockPolicy.isReadable(folder) ? "lock.open" : "lock.fill"
-    }
 
     // MARK: Converging
 

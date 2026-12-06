@@ -48,7 +48,7 @@ struct UnlockGateTests {
         #expect(h.state.target == .locked)
         #expect(h.events == [.wifiBlocked])
         #expect(h.lock.attempts.filter { $0.target == .unlocked }.isEmpty, "被拒时只补锁，不解锁")
-        #expect(h.state.toggleTitle == "解锁")
+        #expect(MenuPresentation.plan(for: h.state).toggle.title == "解锁")
     }
 
     @Test("过了门槛才推 .unlocked，而且只问一次认证")
@@ -60,7 +60,7 @@ struct UnlockGateTests {
         #expect(h.auth.requests == ["解锁文件夹需要授权"])
         #expect(h.state.target == .unlocked)
         #expect(h.lock.modes["/fake/case"] == 0o700)
-        #expect(h.state.statusText(for: h.state.folders[0]) == "case：可读")
+        #expect(MenuPresentation.statusText(for: h.state.folders[0], target: h.state.target) == "case：可读")
     }
 
     @Test("认证期间 Wi-Fi 刚开：过期的 yes 不算数")
@@ -115,7 +115,7 @@ struct UnlockGateTests {
         #expect(h.state.target == .locked)
         #expect(h.state.needsPermissionGrant)
         #expect(h.state.folders[0].error == "系统拒绝修改，需要「完全磁盘访问权限」")
-        #expect(h.state.toggleTitle == "解锁")
+        #expect(MenuPresentation.plan(for: h.state).toggle.title == "解锁")
     }
 
     @Test("锁定方向不问门槛：按下就锁")

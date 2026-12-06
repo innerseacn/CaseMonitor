@@ -14,13 +14,13 @@ struct FolderLockTests {
         #expect(state.folders[0].exists)
         #expect(LockPolicy.permissions(of: state.folders[0]) == 0o755)
         // 0o755 能读，但目标态是锁定 → 「可读（待锁定）」
-        #expect(state.statusText(for: state.folders[0]) == "case：可读（待锁定）")
+        #expect(MenuPresentation.statusText(for: state.folders[0], target: state.target) == "case：可读（待锁定）")
         #expect(!state.folders[1].exists)
 
         // 0o600 缺执行位 → 显示口径下已锁定；动作口径下权限位不标准，收敛会改写
         lock.modes["/fake/case"] = 0o600
         state.reloadFromDisk()
-        #expect(state.statusText(for: state.folders[0]) == "case：已锁定")
+        #expect(MenuPresentation.statusText(for: state.folders[0], target: state.target) == "case：已锁定")
         #expect(LockPolicy.needsWrite(state.folders[0], .locked))
     }
 
@@ -99,7 +99,9 @@ struct FolderLockTests {
         state.convergeAutomatically()
 
         #expect(state.target == .locked)
-        #expect(state.toggleTitle == "解锁")
-        #expect(state.uiSignature != makeAppState(lock: FakeLock(specs: twoSpecs)).uiSignature)
+        #expect(MenuPresentation.plan(for: state).toggle == MenuRow(title: "解锁", symbol: "lock.open"))
+        #expect(MenuPresentation.plan(for: state)
+                    != MenuPresentation.plan(for: makeAppState(lock: FakeLock(specs: twoSpecs))),
+                "记下了失败就得让界面重建")
     }
 }
