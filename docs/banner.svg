@@ -1,0 +1,47 @@
+<svg width="1280" height="360" viewBox="0 0 1280 360" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1280" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0B1220"/>
+      <stop offset="0.55" stop-color="#0D1526"/>
+      <stop offset="1" stop-color="#111C33"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="584" y1="76" x2="696" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2DD4BF"/>
+      <stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+    <radialGradient id="glowTeal" cx="0" cy="0" r="1" gradientTransform="translate(640 120) rotate(90) scale(200 420)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2DD4BF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowBlue" cx="0" cy="0" r="1" gradientTransform="translate(1060 300) rotate(90) scale(260 460)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3B82F6" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#3B82F6" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" stroke="#94A3B8" stroke-opacity="0.045"/>
+    </pattern>
+    <filter id="tileShadow" x="544" y="40" width="192" height="196" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#020617" flood-opacity="0.65"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="360" rx="24" fill="url(#bg)"/>
+  <rect width="1280" height="360" rx="24" fill="url(#grid)"/>
+  <rect width="1280" height="360" rx="24" fill="url(#glowTeal)"/>
+  <rect width="1280" height="360" rx="24" fill="url(#glowBlue)"/>
+  <rect x="0.75" y="0.75" width="1278.5" height="358.5" rx="23.25" stroke="#1E293B" stroke-width="1.5"/>
+
+  <text x="640" y="52" text-anchor="middle" fill="#2DD4BF" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="13" font-weight="600" letter-spacing="5">MACOS MENU BAR UTILITY</text>
+
+  <g filter="url(#tileShadow)">
+    <rect x="584" y="76" width="112" height="112" rx="28" fill="url(#tile)"/>
+  </g>
+  <path d="M619 126V116C619 104.402 628.402 95 640 95C651.598 95 661 104.402 661 116V126" stroke="#FFFFFF" stroke-width="7.5" stroke-linecap="round"/>
+  <rect x="612" y="126" width="56" height="41" rx="10" fill="#FFFFFF"/>
+  <circle cx="640" cy="142" r="5.5" fill="#0F172A"/>
+  <rect x="636.5" y="144" width="7" height="12" rx="3.5" fill="#0F172A"/>
+
+  <text x="640" y="270" text-anchor="middle" fill="#F0F6FC" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', sans-serif" font-size="72" font-weight="700" letter-spacing="-1.5">CaseMonitor</text>
+  <text x="640" y="316" text-anchor="middle" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', sans-serif" font-size="24" font-weight="400">按一下 F12，锁住你的私人文件夹。</text>
+  <text x="640" y="344" text-anchor="middle" fill="#64748B" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="13" letter-spacing="2.5">F12 · WI-FI GATE · TOUCH ID · FULL DISK ACCESS</text>
+</svg>
