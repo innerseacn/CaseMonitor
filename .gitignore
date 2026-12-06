@@ -5,3 +5,4 @@ CaseMonitor.app/
 .DS_Store
 *.swp
 *.swo
+.build/

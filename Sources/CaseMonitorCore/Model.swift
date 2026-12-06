@@ -1,40 +1,45 @@
-import SwiftUI
 import AppKit
 import Carbon
-import LocalAuthentication
 import CoreWLAN
+import Foundation
+import LocalAuthentication
 import UserNotifications
 
 // MARK: - Lock Model
 
-enum LockTarget: Equatable {
+public enum LockTarget: Equatable {
     case locked
     case unlocked
 }
 
-enum FolderMode {
-    static let locked: mode_t = 0o000
-    static let unlocked: mode_t = 0o700
+public enum FolderMode {
+    public static let locked: mode_t = 0o000
+    public static let unlocked: mode_t = 0o700
     /// owner 的读 + 执行位
-    static let accessMask: mode_t = 0o500
+    public static let accessMask: mode_t = 0o500
 }
 
-struct FolderEntry {
-    let path: String
-    let label: String
-    var exists = true
-    var mode: mode_t = FolderMode.locked
+public struct FolderEntry {
+    public let path: String
+    public let label: String
+    public var exists = true
+    public var mode: mode_t = FolderMode.locked
     /// 最近一次 chmod 失败的原因；成功后清空
-    var error: String?
+    public var error: String?
     /// EPERM：被 macOS 的 App Data 保护拦截，需要完全磁盘访问权限
-    var permissionDenied = false
+    public var permissionDenied = false
+
+    public init(path: String, label: String) {
+        self.path = path
+        self.label = label
+    }
 
     /// 目录需要 owner 的读 + 执行位才算可用
-    var isUnlocked: Bool { exists && (mode & FolderMode.accessMask) == FolderMode.accessMask }
-    var isLocked: Bool { exists && !isUnlocked }
+    public var isUnlocked: Bool { exists && (mode & FolderMode.accessMask) == FolderMode.accessMask }
+    public var isLocked: Bool { exists && !isUnlocked }
 }
 
-enum AggregateState {
+public enum AggregateState {
     case locked
     case unlocked
     case degraded
@@ -42,26 +47,26 @@ enum AggregateState {
 
 // MARK: - App State
 
-final class AppState {
-    private(set) var folders: [FolderEntry]
+public final class AppState {
+    public private(set) var folders: [FolderEntry]
     /// 期望状态。实际权限只是它的投影，只有这里决定动作方向。
-    private(set) var target: LockTarget = .locked
-    var onChange: (() -> Void)?
+    public private(set) var target: LockTarget = .locked
+    public var onChange: (() -> Void)?
     private var authenticating = false
     private var authContext: LAContext?
 
     /// 菜单与图标的显示摘要，没有变化就不重建菜单
-    var uiSignature: String {
+    public var uiSignature: String {
         let toggle = "\(toggleTitle)|\(toggleIconName)|\(statusIconName)"
         let rows = folders.map { "\(statusText(for: $0))|\(statusIconName(for: $0))" }
         return ([toggle] + rows + [needsPermissionGrant ? "grant" : ""]).joined(separator: ";")
     }
 
-    var isWiFiOn: Bool {
+    public var isWiFiOn: Bool {
         CWWiFiClient.shared().interface()?.powerOn() ?? false
     }
 
-    var aggregate: AggregateState {
+    public var aggregate: AggregateState {
         let present = folders.filter { $0.exists }
         guard !present.isEmpty else { return .degraded }
         if folders.contains(where: { $0.error != nil }) { return .degraded }
@@ -70,7 +75,7 @@ final class AppState {
         return .degraded
     }
 
-    var statusIconName: String {
+    public var statusIconName: String {
         switch aggregate {
         case .locked: return "lock.fill"
         case .unlocked: return "lock.open"
@@ -78,25 +83,25 @@ final class AppState {
         }
     }
 
-    var needsPermissionGrant: Bool { folders.contains { $0.permissionDenied } }
+    public var needsPermissionGrant: Bool { folders.contains { $0.permissionDenied } }
 
-    var toggleTitle: String { target == .locked ? "解锁" : "锁定" }
-    var toggleIconName: String { target == .locked ? "lock.open" : "lock" }
+    public var toggleTitle: String { target == .locked ? "解锁" : "锁定" }
+    public var toggleIconName: String { target == .locked ? "lock.open" : "lock" }
 
-    init() {
+    public init() {
         folders = [
             FolderEntry(path: "/Users/you/case", label: "case"),
             FolderEntry(path: FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Library/Containers/com.kingsoft.wpsoffice.mac.global/Data/.kingsoft/office6/data/backup")
                 .path,
-                label: "WPS 备份")
+                label: "WPS 备份"),
         ]
         reloadFromDisk()
     }
 
     // MARK: Reading
 
-    func reloadFromDisk() {
+    public func reloadFromDisk() {
         for index in folders.indices {
             var info = stat()
             guard stat(folders[index].path, &info) == 0 else {
@@ -116,7 +121,7 @@ final class AppState {
         }
     }
 
-    func statusText(for folder: FolderEntry) -> String {
+    public func statusText(for folder: FolderEntry) -> String {
         guard folder.exists else { return "\(folder.label)：目录不存在" }
         if let error = folder.error { return "\(folder.label)：\(error)" }
         if target == .locked {
@@ -125,7 +130,7 @@ final class AppState {
         return folder.isUnlocked ? "\(folder.label)：可读" : "\(folder.label)：已锁定（外部改动）"
     }
 
-    func statusIconName(for folder: FolderEntry) -> String {
+    public func statusIconName(for folder: FolderEntry) -> String {
         guard folder.exists, folder.error == nil else { return "exclamationmark.triangle" }
         return folder.isLocked ? "lock.fill" : "lock.open"
     }
@@ -133,7 +138,7 @@ final class AppState {
     // MARK: Converging
 
     /// 定时器与 Wi-Fi 事件驱动的自动收敛：只锁，永不自动解锁。
-    func convergeAutomatically() {
+    public func convergeAutomatically() {
         if isWiFiOn, target == .unlocked {
             target = .locked
         }
@@ -141,7 +146,7 @@ final class AppState {
         lockAll()
     }
 
-    func toggle() {
+    public func toggle() {
         guard !authenticating else { return }
 
         if target == .unlocked {
@@ -268,186 +273,5 @@ final class AppState {
         alert.informativeText = message
         alert.alertStyle = .warning
         alert.runModal()
-    }
-}
-
-// MARK: - App Delegate
-
-class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate, CWEventDelegate {
-    private let state = AppState()
-    private var statusItem: NSStatusItem!
-    private var timer: Timer?
-    private var wifiClient: CWWiFiClient?
-    private var hotKeyRef: EventHotKeyRef?
-    private var eventHandlerRef: EventHandlerRef?
-    private var uiSignature = ""
-
-    func applicationDidFinishLaunching(_: Notification) {
-        let notificationCenter = UNUserNotificationCenter.current()
-        notificationCenter.delegate = self
-        notificationCenter.requestAuthorization(options: [.alert, .sound]) { _, _ in }
-
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        state.onChange = { [weak self] in self?.updateUI() }
-        registerF12()
-        startWiFiMonitoring()
-        syncNow()
-        startTimer()
-    }
-
-    func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                willPresent notification: UNNotification,
-                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
-    }
-
-    // MARK: Menu
-
-    private func updateUI() {
-        let signature = state.uiSignature
-        guard signature != uiSignature else { return }
-        uiSignature = signature
-        rebuildMenu()
-        updateStatusBarIcon()
-    }
-
-    /// 读盘 + 收敛 + 刷新，计时器与 Wi-Fi 事件共用
-    private func syncNow() {
-        state.reloadFromDisk()
-        state.convergeAutomatically()
-        updateUI()
-    }
-
-    private func rebuildMenu() {
-        let menu = NSMenu()
-
-        let toggleItem = NSMenuItem(title: state.toggleTitle,
-                                    action: #selector(toggleAction),
-                                    keyEquivalent: "")
-        toggleItem.image = NSImage(systemSymbolName: state.toggleIconName, accessibilityDescription: nil)
-        toggleItem.keyEquivalent = "\u{F70F}"
-        toggleItem.keyEquivalentModifierMask = []
-        menu.addItem(toggleItem)
-
-        for folder in state.folders {
-            let item = NSMenuItem(title: state.statusText(for: folder),
-                                  action: nil, keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: state.statusIconName(for: folder),
-                                 accessibilityDescription: nil)
-            menu.addItem(item)
-        }
-
-        if state.needsPermissionGrant {
-            let grantItem = NSMenuItem(title: "打开「完全磁盘访问权限」设置…",
-                                       action: #selector(openPrivacySettings),
-                                       keyEquivalent: "")
-            grantItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
-            menu.addItem(grantItem)
-        }
-
-        menu.addItem(.separator())
-
-        let quitItem = NSMenuItem(title: "退出", action: #selector(quitAction), keyEquivalent: "q")
-        quitItem.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
-        menu.addItem(quitItem)
-
-        statusItem.menu = menu
-    }
-
-    private func updateStatusBarIcon() {
-        statusItem.button?.image = NSImage(systemSymbolName: state.statusIconName,
-                                           accessibilityDescription: "Case Monitor")
-    }
-
-    @objc private func toggleAction() {
-        state.toggle()
-    }
-
-    @objc private func openPrivacySettings() {
-        let modern = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles")!
-        if !NSWorkspace.shared.open(modern) {
-            let legacy = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!
-            NSWorkspace.shared.open(legacy)
-        }
-    }
-
-    @objc private func quitAction() {
-        NSApplication.shared.terminate(nil)
-    }
-
-    // MARK: Timer
-
-    private func startTimer() {
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            self?.syncNow()
-        }
-    }
-
-    // MARK: Wi-Fi Events
-
-    private func startWiFiMonitoring() {
-        let client = CWWiFiClient.shared()
-        client.delegate = self
-        try? client.startMonitoringEvent(with: .powerDidChange)
-        wifiClient = client
-    }
-
-    func powerStateDidChangeForWiFiInterface(withName interfaceName: String) {
-        DispatchQueue.main.async { [weak self] in self?.syncNow() }
-    }
-
-    func clientConnectionInterrupted() {
-        DispatchQueue.main.async { [weak self] in self?.syncNow() }
-    }
-
-    // MARK: F12 HotKey
-
-    private func registerF12() {
-        var ref: EventHotKeyRef?
-        guard RegisterEventHotKey(UInt32(kVK_F12), 0,
-                                  EventHotKeyID(signature: 0x43415345, id: 1),
-                                  GetEventDispatcherTarget(), 0, &ref) == noErr
-        else { return }
-        hotKeyRef = ref
-
-        var handlerRef: EventHandlerRef?
-        var eventSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
-                                      eventKind: UInt32(kEventHotKeyPressed))
-
-        let callback: EventHandlerUPP = { _, event, userData in
-            guard let userData else { return noErr }
-            let delegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
-            var hkID = EventHotKeyID()
-            GetEventParameter(event, EventParamName(kEventParamDirectObject),
-                              EventParamType(typeEventHotKeyID), nil,
-                              MemoryLayout<EventHotKeyID>.size, nil, &hkID)
-            if hkID.id == 1 {
-                DispatchQueue.main.async {
-                    delegate.state.toggle()
-                }
-            }
-            return noErr
-        }
-
-        InstallEventHandler(GetEventDispatcherTarget(), callback, 1, &eventSpec,
-                           Unmanaged.passUnretained(self).toOpaque(), &handlerRef)
-        eventHandlerRef = handlerRef
-    }
-
-    deinit {
-        if let ref = hotKeyRef { UnregisterEventHotKey(ref) }
-        if let ref = eventHandlerRef { RemoveEventHandler(ref) }
-        timer?.invalidate()
-    }
-}
-
-// MARK: - SwiftUI App Entry Point
-
-@main
-struct CaseMonitorApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-
-    var body: some Scene {
-        Settings { }
     }
 }

@@ -9,11 +9,11 @@ APP="CaseMonitor.app"
 #   SIGN_IDENTITY="CaseMonitor Signing" ./build.sh
 SIGN_IDENTITY="${SIGN_IDENTITY:-CaseMonitor Signing}"
 
+swift build -c release
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-
-swiftc -parse-as-library -o "$APP/Contents/MacOS/CaseMonitor" main.swift \
-  -framework SwiftUI -framework AppKit -framework Carbon -framework LocalAuthentication -framework CoreWLAN -framework UserNotifications
+cp ".build/release/CaseMonitor" "$APP/Contents/MacOS/CaseMonitor"
 
 cp Info.plist "$APP/Contents/"
 
