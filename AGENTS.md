@@ -18,13 +18,22 @@
 `LAContext.evaluatePolicy(.deviceOwnerAuthentication)` 是异步的，必须在 completion handler 中更新 UI：
 
 ```swift
+```swift
 // ❌ 错误：toggle() 返回后 isReadable 还没变
 state.toggle()
 rebuildMenu()
 
-// ✅ 正确：在异步回调完成后再刷新
-state.toggle { rebuildMenu(); updateStatusBarIcon() }
+// ✅ 正确：状态自己把变化发出来，壳在回调里刷新
+state.didChange = { [weak self] events in
+    self?.updateUI()
+    events.forEach(Notices.deliver)
+}
+state.toggle()
 ```
+
+认证本身也不在 `AppState` 里：`UnlockGate` 收 `WiFiStatus` 与
+`DeviceAuthentication` 两个 adapter（`SystemAuthentication` 用 `LAContext`，
+completion 切回主线程）。Wi-Fi 开着就不发认证弹窗，认证回来后还会再查一次 Wi-Fi。
 
 ---
 
@@ -50,12 +59,29 @@ RegisterEventHotKey(UInt32(kVK_F12), 0, EventHotKeyID(...), ...)
 ```
 
 回调是 C 函数指针，通过 `userData` 传 `Unmanaged` 引用回 Swift 对象。
+这套 Carbon 生命周期（注册、`EventTypeSpec`、取 `EventHotKeyID`、注销）现在只存在于
+`Sources/CaseMonitor/HotKey.swift`；调用方只写
+`hotKeys.register(UInt32(kVK_F12)) { state.toggle() }`，`onPress` 由模块保证在主线程。
+上面那条 F12 菜单标注的结论跟它无关 —— 菜单项还是 `keyEquivalent = "\u{F70F}"`（见第一条）。
 
 ---
 
-## 编译依赖
+## 构建与测试入口
 
-统一走 `./build.sh`：它已包含 `-framework SwiftUI AppKit Carbon LocalAuthentication CoreWLAN UserNotifications`，先拷 `Info.plist` 再整包 `codesign`。手写 swiftc 时不要漏 `CoreWLAN` 和 `UserNotifications`。
+- `./build.sh`：`swift build -c release` → 把 `.build/release/CaseMonitor` 拷进
+  `CaseMonitor.app/Contents/MacOS/` → 拷 `Info.plist` → 整包 `codesign`
+  （默认身份「CaseMonitor Signing」，缺失退回 ad-hoc 并告警）→ `codesign --verify --strict`。
+  **`Info.plist` 必须在签名之前拷进去**，否则身份等于没签。
+- `./test.sh`：`swift test`，见下条坑；Core 的测试不需要启动 App，也不需要任何系统权限。
+- target 划分：`CaseMonitorCore`（库：口径、收敛、闸门、菜单方案）/ `CaseMonitor`
+  （可执行：壳 + composition root，系统 API 的 adapter 都在这）。
+  依赖方向只有 壳 → Core，Core 不 import AppKit/CoreWLAN/Carbon。
+- 框架链接由 SwiftPM 的 target 自动处理，不再手写 `-framework`；
+  新增系统框架时在壳那个 target 里 `import` 就行。
+- 本机只有 Command Line Tools，没有 Xcode：XCTest 不可用，测试用 swift-testing
+  （`@Suite` / `@Test` / `#expect`）。`swift test` 偶发
+  `plugin for module 'TestingMacros' not found`（增量编译几乎必中），
+  `rm -rf .build` 重跑即可 —— `./test.sh` 已经重试到 3 次。细节见 ADR-0003。
 
 ## App Data 保护（WPS 备份目录）
 
@@ -73,3 +99,27 @@ TCC 会把授权钉在签名身份上：ad-hoc 签名每次重编都会变，授
 | AppKit NSStatusItem + NSMenu | 快 | 强，完全原生 | 需要 Fn 键、复杂布局时 |
 
 本项目最终选用 **SwiftUI @main + AppKit NSMenu** 混合模式：SwiftUI 提供 App 入口 + LSUIElement（无 Dock 图标），AppKit 管理状态栏菜单。
+
+---
+
+## 架构入口（2026-12 重构后）
+
+词汇表在 `GLOSSARY.md`，决策记录在 `docs/adr/`（0001 两口径、0002 事件不是副作用、
+0003 只有 CLT 的工具链）。改锁逻辑前先读这两处，别在调用处再写一遍谓词。
+
+| 位置 | 是什么 | 别在外面重述 |
+|------|--------|-------------|
+| `Sources/CaseMonitorCore/LockPolicy.swift` | 权限口径：`isReadable` / `matches` / `needsWrite` / `aggregate` / `needsPermissionGrant` | 任何 `0o500`、`0o700` 的字面量比较 |
+| `Sources/CaseMonitorCore/FolderLock.swift` | seam：`probe()` / `converge(to:)`；生产 adapter `POSIXFolderLock`（stat + chmod） | 第二处 `stat` 或 `chmod` |
+| `Sources/CaseMonitorCore/UnlockGate.swift` | seam：解锁闸门，返回 `UnlockDecision`；Wi-Fi 与认证是注入的 | 在状态里直接写 `LAContext` / `CWWiFiClient` |
+| `Sources/CaseMonitorCore/MenuPresentation.swift` | 纯函数：状态 → `MenuPlan`（文案 + SF Symbol）；`MenuPlan` 相等就不重建菜单 | 菜单文案、图标名、`uiSignature` 式的比较 |
+| `Sources/CaseMonitorCore/Model.swift` | `AppState`：目标态 + 记录 + 记账；动作返回 `[LockEvent]`；唯一节拍 `sync()` | 自己弹通知、自己排「读盘→收敛→刷新」的顺序 |
+| `Sources/CaseMonitor/AppShell.swift` | 壳 / composition root：状态栏、菜单、计时器、Wi-Fi 事件、四个触发点一律 `state.sync()` | — |
+| `Sources/CaseMonitor/{Notices,SystemPorts,HotKey}.swift` | 系统侧 adapter：通知、Wi-Fi/LAContext、Carbon 热键 | — |
+
+四条改动守则：
+
+1. 「显示」与「动手」是两个问题，各自一处定义（ADR-0001）。
+2. 状态动作返回 `LockEvent`，提醒只在壳里发生；去重按原因不按次数（ADR-0002）。
+3. 新触发点（快捷键、通知、外部回调）只调 `state.sync()`，不要自己拼中间步骤。
+4. 新系统 API 一律放进壳的 adapter，Core 保持可以不起 App 就测（ADR-0003）。
