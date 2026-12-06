@@ -31,7 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         registerF12()
         startWiFiMonitoring()
-        syncNow()
+        state.sync()
         startTimer()
     }
 
@@ -51,12 +51,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         updateStatusBarIcon(plan)
     }
 
-    /// 读盘 + 收敛 + 刷新，计时器与 Wi-Fi 事件共用
-    private func syncNow() {
-        let events = state.reloadFromDisk() + state.convergeAutomatically()
-        updateUI()
-        events.forEach(Notices.deliver)
-    }
 
     private func rebuildMenu(_ plan: MenuPlan) {
         let menu = NSMenu()
@@ -117,7 +111,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     private func startTimer() {
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            self?.syncNow()
+            self?.state.sync()
         }
     }
 
@@ -131,11 +125,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     }
 
     func powerStateDidChangeForWiFiInterface(withName interfaceName: String) {
-        DispatchQueue.main.async { [weak self] in self?.syncNow() }
+        DispatchQueue.main.async { [weak self] in self?.state.sync() }
     }
 
     func clientConnectionInterrupted() {
-        DispatchQueue.main.async { [weak self] in self?.syncNow() }
+        DispatchQueue.main.async { [weak self] in self?.state.sync() }
     }
 
     // MARK: F12 HotKey

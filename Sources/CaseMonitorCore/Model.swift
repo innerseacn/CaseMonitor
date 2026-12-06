@@ -101,6 +101,11 @@ public final class AppState {
 
 
     // MARK: Converging
+    /// 唯一的同步入口：读盘 → 自动收敛 → 把变化一次发出去。
+    /// 定时器、Wi-Fi 事件、启动都走这里；谁触发都不用记得中间那几步。
+    public func sync() {
+        didChange?(reloadFromDisk() + convergeAutomatically())
+    }
 
     /// 定时器与 Wi-Fi 事件驱动的自动收敛：只锁，永不自动解锁。
     @discardableResult
