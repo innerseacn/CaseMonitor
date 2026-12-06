@@ -8,9 +8,10 @@ private final class Harness {
     let lock: FakeLock
     let wifi: FakeWiFi
     let auth: FakeAuthentication
-    let notices: RecordingNotices
     let state: AppState
     private(set) var changes = 0
+    /// toggle 一路发出来的事件，测试照实断言
+    private(set) var events: [LockEvent] = []
 
     init(wifiOn: Bool = false,
          modes: [String: mode_t] = ["/fake/case": 0o000, "/fake/wps": 0o000],
@@ -18,9 +19,11 @@ private final class Harness {
         lock = FakeLock(specs: twoSpecs, modes: modes, refusing: refusing)
         wifi = FakeWiFi(isOn: wifiOn)
         auth = FakeAuthentication()
-        notices = RecordingNotices()
-        state = AppState(lock: lock, notices: notices, wifi: wifi, authentication: auth)
-        state.onChange = { [weak self] in self?.changes += 1 }
+        state = AppState(lock: lock, wifi: wifi, authentication: auth)
+        state.didChange = { [weak self] events in
+            self?.changes += 1
+            self?.events.append(contentsOf: events)
+        }
     }
 }
 
@@ -43,7 +46,7 @@ struct UnlockGateTests {
 
         #expect(h.auth.requests.isEmpty)
         #expect(h.state.target == .locked)
-        #expect(h.notices.bodies == ["WiFi 已开启，请先关闭 WiFi 再解锁文件夹"])
+        #expect(h.events == [.wifiBlocked])
         #expect(h.lock.attempts.filter { $0.target == .unlocked }.isEmpty, "被拒时只补锁，不解锁")
         #expect(h.state.toggleTitle == "解锁")
     }
@@ -72,7 +75,7 @@ struct UnlockGateTests {
 
         #expect(h.state.target == .locked)
         #expect(h.lock.attempts.filter { $0.target == .unlocked }.isEmpty)
-        #expect(h.notices.bodies == ["WiFi 已开启，请先关闭 WiFi 再解锁文件夹"])
+        #expect(h.events == [.wifiBlocked])
     }
 
     @Test("认证失败：目标态不动，一次 chmod 都不做")
@@ -84,7 +87,7 @@ struct UnlockGateTests {
 
         #expect(h.state.target == .locked)
         #expect(h.lock.attempts.isEmpty)
-        #expect(h.notices.bodies.isEmpty)
+        #expect(h.events.isEmpty)
         #expect(h.changes == 2, "预收敛和认证失败各刷新一次")
     }
 

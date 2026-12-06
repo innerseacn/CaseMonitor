@@ -8,7 +8,9 @@ import UserNotifications
 // MARK: - App Delegate
 
 class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate, CWEventDelegate {
-    private let state = AppState()
+    private let state = AppState(lock: POSIXFolderLock(specs: AppState.defaultSpecs),
+                                 wifi: SystemWiFiStatus(),
+                                 authentication: SystemAuthentication())
     private var statusItem: NSStatusItem!
     private var timer: Timer?
     private var wifiClient: CWWiFiClient?
@@ -22,7 +24,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         notificationCenter.requestAuthorization(options: [.alert, .sound]) { _, _ in }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        state.onChange = { [weak self] in self?.updateUI() }
+        state.didChange = { [weak self] events in
+            self?.updateUI()
+            events.forEach(Notices.deliver)
+        }
         registerF12()
         startWiFiMonitoring()
         syncNow()
@@ -47,9 +52,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     /// 读盘 + 收敛 + 刷新，计时器与 Wi-Fi 事件共用
     private func syncNow() {
-        state.reloadFromDisk()
-        state.convergeAutomatically()
+        let events = state.reloadFromDisk() + state.convergeAutomatically()
         updateUI()
+        events.forEach(Notices.deliver)
     }
 
     private func rebuildMenu() {

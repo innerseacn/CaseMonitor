@@ -17,13 +17,16 @@ final class FakeLock: FolderLock {
     var modes: [String: mode_t]
     /// chmod 会被系统拒绝（EPERM）的目录
     var refusing: Set<String>
+    /// chmod 因别的原因失败的目录（EACCES），用来模拟「换了个失败方式」
+    var failing: Set<String>
     /// 一共真的动过几次手
     private(set) var attempts: [FolderWrite] = []
 
-    init(specs: [FolderSpec], modes: [String: mode_t] = [:], refusing: Set<String> = []) {
+    init(specs: [FolderSpec], modes: [String: mode_t] = [:], refusing: Set<String> = [], failing: Set<String> = []) {
         self.specs = specs
         self.modes = modes
         self.refusing = refusing
+        self.failing = failing
     }
 
     func probe() -> [FolderEntry] {
@@ -47,6 +50,8 @@ final class FakeLock: FolderLock {
             let write: FolderWrite
             if refusing.contains(observed.path) {
                 write = FolderWrite(path: observed.path, target: target, outcome: .refused(errno: EPERM))
+            } else if failing.contains(observed.path) {
+                write = FolderWrite(path: observed.path, target: target, outcome: .failed(errno: EACCES))
             } else {
                 modes[observed.path] = wanted
                 write = FolderWrite(path: observed.path, target: target, outcome: .written)
@@ -58,13 +63,11 @@ final class FakeLock: FolderLock {
     }
 }
 
-/// 记下投递了什么，不让测试进程去抓通知中心
-final class RecordingNotices: NoticeDelivery {
-    private(set) var bodies: [String] = []
-
-    func deliver(title: String, body: String) {
-        bodies.append(body)
-    }
+/// 只用假端口组装的 AppState：不碰文件系统、不抓通知中心、不弹认证框
+func makeAppState(lock: FolderLock,
+                  wifi: FakeWiFi = FakeWiFi(),
+                  authentication: FakeAuthentication = FakeAuthentication()) -> AppState {
+    AppState(lock: lock, wifi: wifi, authentication: authentication)
 }
 
 final class FakeWiFi: WiFiStatus {
