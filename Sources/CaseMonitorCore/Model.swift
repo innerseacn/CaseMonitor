@@ -12,18 +12,11 @@ public enum LockTarget: Equatable {
     case unlocked
 }
 
-public enum FolderMode {
-    public static let locked: mode_t = 0o000
-    public static let unlocked: mode_t = 0o700
-    /// owner 的读 + 执行位
-    public static let accessMask: mode_t = 0o500
-}
-
 public struct FolderEntry {
     public let path: String
     public let label: String
     public var exists = true
-    public var mode: mode_t = FolderMode.locked
+    public var mode: mode_t = LockPolicy.lockedPermissions
     /// 最近一次 chmod 失败的原因；成功后清空
     public var error: String?
     /// EPERM：被 macOS 的 App Data 保护拦截，需要完全磁盘访问权限
@@ -34,12 +27,9 @@ public struct FolderEntry {
         self.label = label
     }
 
-    /// 目录需要 owner 的读 + 执行位才算可用
-    public var isUnlocked: Bool { exists && (mode & FolderMode.accessMask) == FolderMode.accessMask }
-    public var isLocked: Bool { exists && !isUnlocked }
 }
 
-public enum AggregateState {
+public enum AggregateState: Equatable {
     case locked
     case unlocked
     case degraded
@@ -66,14 +56,7 @@ public final class AppState {
         CWWiFiClient.shared().interface()?.powerOn() ?? false
     }
 
-    public var aggregate: AggregateState {
-        let present = folders.filter { $0.exists }
-        guard !present.isEmpty else { return .degraded }
-        if folders.contains(where: { $0.error != nil }) { return .degraded }
-        if present.allSatisfy({ $0.isLocked }) { return .locked }
-        if present.allSatisfy({ $0.isUnlocked }) { return .unlocked }
-        return .degraded
-    }
+    public var aggregate: AggregateState { LockPolicy.aggregate(folders) }
 
     public var statusIconName: String {
         switch aggregate {
@@ -106,14 +89,14 @@ public final class AppState {
             var info = stat()
             guard stat(folders[index].path, &info) == 0 else {
                 folders[index].exists = false
-                folders[index].mode = FolderMode.locked
+                folders[index].mode = LockPolicy.lockedPermissions
                 folders[index].error = nil
                 folders[index].permissionDenied = false
                 continue
             }
             folders[index].exists = true
             folders[index].mode = info.st_mode
-            if folders[index].error != nil && isAtTarget(folders[index]) {
+            if folders[index].error != nil && LockPolicy.matches(folders[index], target) {
                 folders[index].error = nil
                 folders[index].permissionDenied = false
                 notify(title: "CaseMonitor", body: "\(folders[index].label)：已恢复正常")
@@ -124,15 +107,18 @@ public final class AppState {
     public func statusText(for folder: FolderEntry) -> String {
         guard folder.exists else { return "\(folder.label)：目录不存在" }
         if let error = folder.error { return "\(folder.label)：\(error)" }
-        if target == .locked {
-            return folder.isLocked ? "\(folder.label)：已锁定" : "\(folder.label)：可读（待锁定）"
+        let readable = LockPolicy.isReadable(folder)
+        switch (target, readable) {
+        case (.locked, false): return "\(folder.label)：已锁定"
+        case (.locked, true): return "\(folder.label)：可读（待锁定）"
+        case (.unlocked, false): return "\(folder.label)：已锁定（外部改动）"
+        case (.unlocked, true): return "\(folder.label)：可读"
         }
-        return folder.isUnlocked ? "\(folder.label)：可读" : "\(folder.label)：已锁定（外部改动）"
     }
 
     public func statusIconName(for folder: FolderEntry) -> String {
         guard folder.exists, folder.error == nil else { return "exclamationmark.triangle" }
-        return folder.isLocked ? "lock.fill" : "lock.open"
+        return LockPolicy.isReadable(folder) ? "lock.open" : "lock.fill"
     }
 
     // MARK: Converging
@@ -143,7 +129,7 @@ public final class AppState {
             target = .locked
         }
         guard target == .locked else { return }
-        lockAll()
+        apply(to: .locked)
     }
 
     public func toggle() {
@@ -151,7 +137,7 @@ public final class AppState {
 
         if target == .unlocked {
             target = .locked
-            lockAll()
+            apply(to: .locked)
             onChange?()
             return
         }
@@ -176,8 +162,8 @@ public final class AppState {
                     return
                 }
                 self.target = .unlocked
-                self.unlockAll()
-                if !self.folders.contains(where: { $0.exists && $0.isUnlocked }) {
+                self.apply(to: .unlocked)
+                if !self.folders.contains(where: { LockPolicy.isReadable($0) }) {
                     self.target = .locked
                 }
                 self.onChange?()
@@ -185,15 +171,10 @@ public final class AppState {
         }
     }
 
-    private func lockAll() {
-        for index in folders.indices where folders[index].exists && !folders[index].isLocked {
-            changeMode(FolderMode.locked, at: index)
-        }
-    }
-
-    private func unlockAll() {
-        for index in folders.indices where folders[index].exists && folders[index].mode != FolderMode.unlocked {
-            changeMode(FolderMode.unlocked, at: index)
+    /// 把所有目录朝目标态推一次：只挑权限位还没到位的目录写
+    private func apply(to newTarget: LockTarget) {
+        for index in folders.indices where LockPolicy.needsWrite(folders[index], newTarget) {
+            changeMode(LockPolicy.permissions(for: newTarget), at: index)
         }
     }
 
@@ -221,9 +202,6 @@ public final class AppState {
         }
     }
 
-    private func isAtTarget(_ folder: FolderEntry) -> Bool {
-        target == .locked ? folder.isLocked : folder.isUnlocked
-    }
 
     // MARK: Authentication
 
