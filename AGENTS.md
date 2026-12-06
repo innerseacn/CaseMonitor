@@ -74,8 +74,10 @@ RegisterEventHotKey(UInt32(kVK_F12), 0, EventHotKeyID(...), ...)
   **`Info.plist` 必须在签名之前拷进去**，否则身份等于没签。
 - `./test.sh`：`swift test`，见下条坑；Core 的测试不需要启动 App，也不需要任何系统权限。
 - target 划分：`CaseMonitorCore`（库：口径、收敛、闸门、菜单方案）/ `CaseMonitor`
-  （可执行：壳 + composition root，系统 API 的 adapter 都在这）。
-  依赖方向只有 壳 → Core，Core 不 import AppKit/CoreWLAN/Carbon。
+  （可执行：壳 + composition root，需要框架或系统权限的 adapter 都在这：通知、
+  Wi-Fi、认证、热键）。依赖方向只有 壳 → Core，Core 不 import AppKit/CoreWLAN/Carbon。
+  唯一的例外是 `POSIXFolderLock`（`stat`/`chmod`，只要 Darwin）：它跟 `FolderLock`
+  这个 seam 和 `FolderEntry`/`LockTarget` 这些领域类型贴在一起才划算。
 - 框架链接由 SwiftPM 的 target 自动处理，不再手写 `-framework`；
   新增系统框架时在壳那个 target 里 `import` 就行。
 - 本机只有 Command Line Tools，没有 Xcode：XCTest 不可用，测试用 swift-testing
