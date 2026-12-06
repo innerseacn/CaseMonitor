@@ -1,9 +1,6 @@
-import AppKit
-import Carbon
 import CoreWLAN
 import Foundation
 import LocalAuthentication
-import UserNotifications
 
 // MARK: - Lock Model
 
@@ -39,6 +36,8 @@ public enum AggregateState: Equatable {
 
 public final class AppState {
     public private(set) var folders: [FolderEntry]
+    private let lock: FolderLock
+    private let notices: NoticeDelivery
     /// 期望状态。实际权限只是它的投影，只有这里决定动作方向。
     public private(set) var target: LockTarget = .locked
     public var onChange: (() -> Void)?
@@ -71,35 +70,39 @@ public final class AppState {
     public var toggleTitle: String { target == .locked ? "解锁" : "锁定" }
     public var toggleIconName: String { target == .locked ? "lock.open" : "lock" }
 
-    public init() {
-        folders = [
-            FolderEntry(path: "/Users/you/case", label: "case"),
-            FolderEntry(path: FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Containers/com.kingsoft.wpsoffice.mac.global/Data/.kingsoft/office6/data/backup")
-                .path,
-                label: "WPS 备份"),
-        ]
+    /// 要盯的目录，顺序即菜单顺序
+    public static let defaultSpecs: [FolderSpec] = [
+        FolderSpec(path: "/Users/you/case", label: "case"),
+        FolderSpec(path: FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Containers/com.kingsoft.wpsoffice.mac.global/Data/.kingsoft/office6/data/backup")
+            .path,
+            label: "WPS 备份"),
+    ]
+
+    public init(lock: FolderLock = POSIXFolderLock(specs: AppState.defaultSpecs),
+                notices: NoticeDelivery = SystemNoticeDelivery()) {
+        self.lock = lock
+        self.notices = notices
+        folders = lock.specs.map { FolderEntry(path: $0.path, label: $0.label) }
         reloadFromDisk()
     }
 
     // MARK: Reading
 
     public func reloadFromDisk() {
-        for index in folders.indices {
-            var info = stat()
-            guard stat(folders[index].path, &info) == 0 else {
-                folders[index].exists = false
-                folders[index].mode = LockPolicy.lockedPermissions
+        let observed = lock.probe()
+        for index in folders.indices where index < observed.count {
+            folders[index].exists = observed[index].exists
+            folders[index].mode = observed[index].mode
+            guard observed[index].exists else {
                 folders[index].error = nil
                 folders[index].permissionDenied = false
                 continue
             }
-            folders[index].exists = true
-            folders[index].mode = info.st_mode
             if folders[index].error != nil && LockPolicy.matches(folders[index], target) {
                 folders[index].error = nil
                 folders[index].permissionDenied = false
-                notify(title: "CaseMonitor", body: "\(folders[index].label)：已恢复正常")
+                notices.deliver(title: "CaseMonitor", body: "\(folders[index].label)：已恢复正常")
             }
         }
     }
@@ -136,7 +139,6 @@ public final class AppState {
         guard !authenticating else { return }
 
         if target == .unlocked {
-            target = .locked
             apply(to: .locked)
             onChange?()
             return
@@ -161,7 +163,6 @@ public final class AppState {
                     self.onChange?()
                     return
                 }
-                self.target = .unlocked
                 self.apply(to: .unlocked)
                 if !self.folders.contains(where: { LockPolicy.isReadable($0) }) {
                     self.target = .locked
@@ -171,34 +172,41 @@ public final class AppState {
         }
     }
 
-    /// 把所有目录朝目标态推一次：只挑权限位还没到位的目录写
+    /// 定下目标态，并让 FolderLock 把目录推过去；写失败只在观测上记账
     private func apply(to newTarget: LockTarget) {
-        for index in folders.indices where LockPolicy.needsWrite(folders[index], newTarget) {
-            changeMode(LockPolicy.permissions(for: newTarget), at: index)
+        target = newTarget
+        for write in lock.converge(to: newTarget) {
+            record(write)
         }
     }
 
-    private func changeMode(_ mode: mode_t, at index: Int) {
-        let label = folders[index].label
-        guard chmod(folders[index].path, mode) == 0 else {
-            let code = errno
-            let denied = code == EPERM
-            let message = denied
-                ? "系统拒绝修改，需要「完全磁盘访问权限」"
-                : "权限修改失败（\(String(cString: strerror(code)))）"
-            let isFirstFailure = folders[index].error == nil
-            folders[index].error = message
-            folders[index].permissionDenied = denied
-            if isFirstFailure {
-                notify(title: "CaseMonitor", body: "\(label)：\(message)")
+    private func record(_ write: FolderWrite) {
+        guard let index = folders.firstIndex(where: { $0.path == write.path }) else { return }
+        switch write.outcome {
+        case .written:
+            folders[index].mode = LockPolicy.permissions(for: write.target)
+            folders[index].permissionDenied = false
+            if folders[index].error != nil {
+                folders[index].error = nil
+                notices.deliver(title: "CaseMonitor", body: "\(folders[index].label)：已恢复正常")
             }
-            return
+        case let .refused(code):
+            recordFailure(at: index, errno: code, denied: true)
+        case let .failed(code):
+            recordFailure(at: index, errno: code, denied: false)
         }
-        folders[index].mode = mode
-        folders[index].permissionDenied = false
-        if folders[index].error != nil {
-            folders[index].error = nil
-            notify(title: "CaseMonitor", body: "\(label)：已恢复正常")
+    }
+
+    private func recordFailure(at index: Int, errno code: Int32, denied: Bool) {
+        let label = folders[index].label
+        let message = denied
+            ? "系统拒绝修改，需要「完全磁盘访问权限」"
+            : "权限修改失败（\(String(cString: strerror(code)))）"
+        let isFirstFailure = folders[index].error == nil
+        folders[index].error = message
+        folders[index].permissionDenied = denied
+        if isFirstFailure {
+            notices.deliver(title: "CaseMonitor", body: "\(label)：\(message)")
         }
     }
 
@@ -222,34 +230,6 @@ public final class AppState {
     // MARK: Notifications
 
     private func notifyWiFiBlocked() {
-        notify(title: "CaseMonitor", body: "WiFi 已开启，请先关闭 WiFi 再解锁文件夹")
-    }
-
-    private func notify(title: String, body: String) {
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
-            let enabled = settings.authorizationStatus == .authorized
-                || settings.authorizationStatus == .provisional
-            guard enabled else {
-                DispatchQueue.main.async { self.showAlert(title: title, message: body) }
-                return
-            }
-            let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = body
-            let request = UNNotificationRequest(identifier: UUID().uuidString,
-                                                content: content,
-                                                trigger: nil)
-            center.add(request)
-        }
-    }
-
-    private func showAlert(title: String, message: String) {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.alertStyle = .warning
-        alert.runModal()
+        notices.deliver(title: "CaseMonitor", body: "WiFi 已开启，请先关闭 WiFi 再解锁文件夹")
     }
 }
