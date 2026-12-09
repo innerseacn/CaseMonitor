@@ -34,7 +34,7 @@ public enum AggregateState: Equatable {
 
 /// 值不值得提醒，规则落在记录上：Core 只说出发生了什么，怎么提醒由壳决定。
 public enum LockEvent: Equatable {
-    /// 权限改不动，原因已经成人话
+    /// 权限与目标态不符：改不动，或者被外部改动；原因已经成人话
     case failed(label: String, reason: String)
     /// 之前失败的目录现在到位了
     case restored(label: String)
@@ -54,6 +54,9 @@ public final class AppState {
     private let wifi: WiFiStatus
     private let gate: UnlockGate
 
+    /// 已经接过现状了：此后观测与目标态不符才算一次外部改动
+    private var hasTakenBaseline = false
+
     public var aggregate: AggregateState { LockPolicy.aggregate(folders) }
 
     /// 有目录被系统拒绝过：需要用户去授予「完全磁盘访问权限」
@@ -69,6 +72,10 @@ public final class AppState {
             .appendingPathComponent("Library/Containers/com.kingsoft.wpsoffice.mac.global/Data/.kingsoft/office6/data/backup")
             .path,
             label: "WPS 备份"),
+        FolderSpec(path: FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Pictures")
+            .path,
+            label: "照片"),
     ]
 
     public init(lock: FolderLock, wifi: WiFiStatus, authentication: DeviceAuthentication) {
@@ -81,9 +88,13 @@ public final class AppState {
 
     // MARK: Reading
 
-    /// 读盘并把观测并进记录；返回值得提醒的变化
+    /// 读盘并把观测并进记录；返回值得提醒的变化。
+    ///
+    /// `reportingDrift` 决定要不要把「观测与目标态不符」当成一次外部改动记进 `error`。
+    /// 启动那两次都不报：`init` 与第一次 `sync()` 都是接手现状，不是目睹篡改 ——
+    /// 两者的分工只是 `init` 不动手、第一次 `sync()` 照样补锁，但都不出声。
     @discardableResult
-    public func reloadFromDisk() -> [LockEvent] {
+    public func reloadFromDisk(reportingDrift: Bool = false) -> [LockEvent] {
         let observed = lock.probe()
         var events: [LockEvent] = []
         for index in folders.indices where index < observed.count {
@@ -96,10 +107,32 @@ public final class AppState {
             }
             if LockPolicy.matches(folders[index], target) {
                 folders[index].permissionDenied = false
-                if let event = setError(at: index, to: nil) { events.append(event) }
+            }
+            // 两条口径都要问（ADR-0001）：显示口径不符，或者权限位不是目标值。
+            // `0o600` 在菜单上仍显示「已锁定」，owner 却还能读写 —— 那也是一次外部改动。
+            let drifted = !LockPolicy.matches(folders[index], target)
+                || LockPolicy.needsWrite(folders[index], target)
+            if drifted, reportingDrift, folders[index].error == nil {
+                // 已经有失败原因就留着：那是更具体的事实，不被漂移盖掉
+                if let event = setError(at: index, to: driftReason(for: folders[index])) {
+                    events.append(event)
+                }
+            } else if !drifted, let event = setError(at: index, to: nil) {
+                events.append(event)
             }
         }
         return events
+    }
+
+    /// 漂移怎么说：显示口径变了就说可读／不可读；显示没变但权限位不是目标值，
+    /// 就把实际权限位报出来（`0o600` 那种「已锁定」但其实还能读写）。
+    private func driftReason(for entry: FolderEntry) -> String {
+        if LockPolicy.matches(entry, target) {
+            return "权限被外部改动（权限位 0\(String(format: "%03o", LockPolicy.permissions(of: entry)))）"
+        }
+        return LockPolicy.isReadable(entry)
+            ? "权限被外部改动（现在可读）"
+            : "权限被外部改动（现在不可读）"
     }
 
 
@@ -107,7 +140,9 @@ public final class AppState {
     /// 唯一的同步入口：读盘 → 自动收敛 → 把变化一次发出去。
     /// 定时器、Wi-Fi 事件、启动都走这里；谁触发都不用记得中间那几步。
     public func sync() {
-        didChange?(reloadFromDisk() + convergeAutomatically())
+        let events = reloadFromDisk(reportingDrift: hasTakenBaseline) + convergeAutomatically()
+        hasTakenBaseline = true
+        didChange?(events)
     }
 
     /// 定时器与 Wi-Fi 事件驱动的自动收敛：只锁，永不自动解锁。

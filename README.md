@@ -12,7 +12,7 @@
 
   [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)](#)
   [![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](#)
-  [![Tests](https://img.shields.io/badge/tests-29%20passed-2EA043)](#-开发)
+  [![Tests](https://img.shields.io/badge/tests-32%20passed-2EA043)](#-开发)
   [![Dependencies](https://img.shields.io/badge/dependencies-0-2EA043)](#)
   [![UI](https://img.shields.io/badge/UI-AppKit%20%2B%20SwiftUI-8B5CF6)](#)
 </div>
@@ -53,7 +53,7 @@ open CaseMonitor.app
 
 首次运行做两件事：
 
-1. **改你要盯的目录。** 默认是 `~/case` 和 WPS 备份目录，在
+1. **改你要盯的目录。** 默认盯 `~/case`、WPS 备份目录，和 `~/Pictures`（菜单里叫「照片」），在
    [`Sources/CaseMonitorCore/Model.swift`](Sources/CaseMonitorCore/Model.swift) 的 `defaultSpecs` 里增删：
 
    ```swift
@@ -78,7 +78,7 @@ open CaseMonitor.app
 | 打开 Wi-Fi | 已解锁的目录自动重新锁定，目标态回到「锁定」 |
 | Wi-Fi 开着时按解锁 | 不弹认证框，直接通知「请先关闭 Wi-Fi」 |
 | 目录被系统拒绝 | 菜单出现「打开『完全磁盘访问权限』设置…」 |
-| 目录被外部改动 | 5 秒轮询 + Wi-Fi 事件会重新收敛；菜单显示「已锁定（外部改动）」 |
+| 目录被外部改动 | 5 秒轮询 + Wi-Fi 事件会重新收敛；菜单显示「权限被外部改动（现在可读／不可读／权限位 0600）」并发一条通知，补锁成功后再发「已恢复正常」。`0o600` 这种显示上「已锁定」、owner 却能读写的也算被改动。启动时本来就开着的目录不提（`init` 与第一次 `sync()` 都不提） |
 
 菜单长这样：
 
@@ -86,6 +86,7 @@ open CaseMonitor.app
 🔓 解锁                                    F12
 🔒 case：已锁定
 🔒 WPS 备份：已锁定
+🔒 照片：已锁定
 ─────────────────────────────────────────────
 ✖  退出                                    ⌘Q
 ```
@@ -192,7 +193,7 @@ Command Line Tools 时，`swift test` 偶发报
 - **这不是加密。** 它只改 POSIX 权限位；`root`、以及被授予「完全磁盘访问权限」的进程仍然能读。
   它防的是误触、随手翻看和普通 App，不是有针对性的攻击。
 - **启动即锁定。** App 一启动就会向目标态收敛；不要在同一台机器上同时开多个副本。
-- **路径是写死的默认值。** 不同的人有自己的「私人文件夹」，请先改 `defaultSpecs`。
+- **路径是写死的默认值。** 默认盯 `~/case`、WPS 备份、`~/Pictures`；不同的人有自己的「私人文件夹」，请先改 `defaultSpecs`。
 - **TCC 认签名身份。** ad-hoc 签名每次重编都变，完全磁盘访问权限需要重新授予；建议保留稳定的本地签名证书。
 - **仅供 macOS。** 用到 `chmod`、`CWWiFiClient`、`LAContext`、Carbon 热键，没有跨平台计划。
 
