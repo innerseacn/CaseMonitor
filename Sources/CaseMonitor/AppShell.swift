@@ -2,7 +2,6 @@ import AppKit
 import Carbon
 import CaseMonitorCore
 import CoreWLAN
-import SwiftUI
 import UserNotifications
 
 // MARK: - App Delegate
@@ -137,13 +136,3 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     }
 }
 
-// MARK: - SwiftUI App Entry Point
-
-@main
-struct CaseMonitorApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-
-    var body: some Scene {
-        Settings { }
-    }
-}

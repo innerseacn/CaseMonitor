@@ -99,8 +99,15 @@ TCC 会把授权钉在签名身份上：ad-hoc 签名每次重编都会变，授
 |------|------|-------------|----------|
 | SwiftUI MenuBarExtra | 快（需 `-parse-as-library`） | 弱，无法精确控制 | 简单菜单栏，无需快捷键标注 |
 | AppKit NSStatusItem + NSMenu | 快 | 强，完全原生 | 需要 Fn 键、复杂布局时 |
+| SwiftUI `@main` + 空 `Settings { }` 场景当入口 | 快 | 强（菜单仍是 AppKit） | ❌ 别用：启动后屏幕上停一个空窗口，要手动关（2026-12-09 macOS 27.2 现场遇到） |
 
-本项目最终选用 **SwiftUI @main + AppKit NSMenu** 混合模式：SwiftUI 提供 App 入口 + LSUIElement（无 Dock 图标），AppKit 管理状态栏菜单。
+本项目现在用 **纯 AppKit 入口**：`Sources/CaseMonitor/main.swift` 里
+`NSApplication.shared` + `delegate` + `setActivationPolicy(.accessory)` + `run()`，SwiftUI 完全不参与。
+`Info.plist` 的 `LSUIElement` 保留（LaunchServices 那侧）；`.accessory` 是运行期那侧，两处都要有。
+复现提示：在 /tmp 造一个同构的 `Settings { }` 壳起不来回窗口（`NSApplication.shared.windows`
+在 t0/t2 都是 0，`open`、裸二进制、缺 `CFBundleExecutable` 的 plist 都试了），所以这个空窗口
+没法在原型里复现；判据换静态的——产物不链 `SwiftUI.framework`、没有 `$s7SwiftUI3AppP` 符号，
+启动路径上开窗代码归零（唯一还能开窗的是 `Notices.showAlert` 的 NSAlert 兜底，只在有事件时跑）。
 
 ---
 
@@ -116,6 +123,7 @@ TCC 会把授权钉在签名身份上：ad-hoc 签名每次重编都会变，授
 | `Sources/CaseMonitorCore/UnlockGate.swift` | seam：解锁闸门，返回 `UnlockDecision`；Wi-Fi 与认证是注入的 | 在状态里直接写 `LAContext` / `CWWiFiClient` |
 | `Sources/CaseMonitorCore/MenuPresentation.swift` | 纯函数：状态 → `MenuPlan`（文案 + SF Symbol）；`MenuPlan` 相等就不重建菜单 | 菜单文案、图标名、`uiSignature` 式的比较 |
 | `Sources/CaseMonitorCore/Model.swift` | `AppState`：目标态 + 记录 + 记账；动作返回 `[LockEvent]`；唯一节拍 `sync()` | 自己弹通知、自己排「读盘→收敛→刷新」的顺序 |
+| `Sources/CaseMonitor/main.swift` | 入口：`NSApplication` + `.accessory`，没有任何 SwiftUI 场景 | 别再加 `@main` 或任何 Scene —— 场景就是那个空窗口的来源 |
 | `Sources/CaseMonitor/AppShell.swift` | 壳 / composition root：状态栏、菜单、计时器、Wi-Fi 事件、四个触发点一律 `state.sync()` | — |
 | `Sources/CaseMonitor/{Notices,SystemPorts,HotKey}.swift` | 系统侧 adapter：通知、Wi-Fi/LAContext、Carbon 热键 | — |
 

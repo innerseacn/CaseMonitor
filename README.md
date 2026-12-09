@@ -14,7 +14,7 @@
   [![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?logo=swift&logoColor=white)](#)
   [![Tests](https://img.shields.io/badge/tests-32%20passed-2EA043)](#-开发)
   [![Dependencies](https://img.shields.io/badge/dependencies-0-2EA043)](#)
-  [![UI](https://img.shields.io/badge/UI-AppKit%20%2B%20SwiftUI-8B5CF6)](#)
+  [![UI](https://img.shields.io/badge/UI-AppKit-8B5CF6)](#)
 </div>
 
 > **CaseMonitor 是一个 macOS 菜单栏小工具：把几个私人文件夹在「锁死」和「可读」之间切换。**
