@@ -78,6 +78,15 @@ RegisterEventHotKey(UInt32(kVK_F12), 0, EventHotKeyID(...), ...)
 - 版本号只有 `Info.plist` 一处：`CFBundleShortVersionString`（给人看的 1.1.0）+
   `CFBundleVersion`（递增的构建号）。发版：改这两处 → `./build.sh` → 打 tag `vX.Y.Z`。
   `CaseMonitor.app/` 在 `.gitignore` 里，仓库不带二进制，别人 clone 后自己 build。
+- `Info.plist` 里必须有 `CFBundleExecutable`。缺它时 LaunchServices 只能靠缓存记录解析可执行文件，
+  下面那种污染就会致命（2026-12-09 就是这么把用户的启动搞坏的）。
+- **原型 / 探针 bundle 绝不能复用生产 bundle id（`com.user.casemonitor`）**。LS 按 bundle id 记记录：
+  /tmp 里一个同 id 的空壳就能把 `com.user.casemonitor` 解析到 `/private/tmp/…/probe-a.app`，
+  真 app 反而起不来 —— 现象是双击「启动失败」、`open` 报
+  `The application cannot be opened because its executable is missing.`，launchd 里连一次 spawn 都没有。
+  探针要换 id；修回来用
+  `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister`
+  的 `-u <坏 bundle>` + `-f /Applications/CaseMonitor.app`（`-dump` 看现状，不启动进程）。
 - `./test.sh`：`swift test`，见下条坑；Core 的测试不需要启动 App，也不需要任何系统权限。
 - target 划分：`CaseMonitorCore`（库：口径、收敛、闸门、菜单方案）/ `CaseMonitor`
   （可执行：壳 + composition root，需要框架或系统权限的 adapter 都在这：通知、
