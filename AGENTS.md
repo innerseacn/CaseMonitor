@@ -72,6 +72,12 @@ RegisterEventHotKey(UInt32(kVK_F12), 0, EventHotKeyID(...), ...)
   `CaseMonitor.app/Contents/MacOS/` → 拷 `Info.plist` → 整包 `codesign`
   （默认身份「CaseMonitor Signing」，缺失退回 ad-hoc 并告警）→ `codesign --verify --strict`。
   **`Info.plist` 必须在签名之前拷进去**，否则身份等于没签。
+- **别自动启动或重启这个 app，也别跑它的副本**（`open`、直接跑二进制都算）：新实例的 target 是
+  「锁定」，一起来就 `chmod 000` 那三个目录，`~/case/.ocpi` 里的办案沙盒当场不可读，环境废掉。
+  `./build.sh` 只编译和签名，不启动，安全；运行效果由用户自己手动切换。
+- 版本号只有 `Info.plist` 一处：`CFBundleShortVersionString`（给人看的 1.1.0）+
+  `CFBundleVersion`（递增的构建号）。发版：改这两处 → `./build.sh` → 打 tag `vX.Y.Z`。
+  `CaseMonitor.app/` 在 `.gitignore` 里，仓库不带二进制，别人 clone 后自己 build。
 - `./test.sh`：`swift test`，见下条坑；Core 的测试不需要启动 App，也不需要任何系统权限。
 - target 划分：`CaseMonitorCore`（库：口径、收敛、闸门、菜单方案）/ `CaseMonitor`
   （可执行：壳 + composition root，需要框架或系统权限的 adapter 都在这：通知、
